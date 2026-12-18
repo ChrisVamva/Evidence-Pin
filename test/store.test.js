@@ -1,4 +1,4 @@
-import { writePin, listPins, findPins } from '../src/store.js';
+import { writePin, listPins, findPins, resolveOutDir } from '../src/store.js';
 import { sha256Hex } from '../src/core.js';
 import assert from 'node:assert/strict';
 import { test, beforeEach } from 'node:test';
@@ -87,6 +87,25 @@ test('findPins returns all matches newest first under canonical match', async ()
   assert.equal(pins[0].captured_at, '2026-12-18T14:00:00.000Z');
   const miss = await findPins(dir, 'https://example.com/nope');
   assert.equal(miss.pins.length, 0);
+});
+
+test('resolveOutDir precedence: explicit > env > walked-up config > cwd', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'evidence pin cfg '));
+  const a = path.join(root, 'a'); const b = path.join(a, 'b'); const c = path.join(b, 'c');
+  const { mkdir, writeFile: wf } = await import('node:fs/promises');
+  await mkdir(c, { recursive: true });
+  await wf(path.join(a, 'evidence-pin.json'), JSON.stringify({ out: 'pins' }));
+  assert.equal(resolveOutDir({ explicit: path.join(root, 'explicit'), env: path.join(root, 'env'), cwd: c }), path.join(root, 'explicit'));
+  assert.equal(resolveOutDir({ env: path.join(root, 'env'), cwd: c }), path.join(root, 'env'));
+  // walk-up: relative out resolves against the CONFIG's directory (a), not cwd (c)
+  assert.equal(resolveOutDir({ cwd: c }), path.join(a, 'pins'));
+});
+
+test('resolveOutDir: malformed config skipped; no config -> cwd', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'evidence pin badcfg '));
+  const { writeFile: wf } = await import('node:fs/promises');
+  await wf(path.join(root, 'evidence-pin.json'), '{broken');
+  assert.equal(resolveOutDir({ cwd: root }), root);
 });
 
 test('listPins on missing dir returns empty, no throw', async () => {

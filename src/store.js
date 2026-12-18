@@ -1,4 +1,5 @@
 import { mkdir, readFile, readdir, writeFile, access } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { buildSidecar, canonicalUrl, sha256Hex, slugify, timestampStamp } from './core.js';
 
@@ -77,6 +78,25 @@ export async function listPins(dir) {
   }
   pins.sort((a, b) => String(a.captured_at).localeCompare(String(b.captured_at)) || a.slug.localeCompare(b.slug));
   return { pins, warnings };
+}
+
+export function resolveOutDir({ explicit, env, cwd = process.cwd() } = {}) {
+  if (explicit) return path.resolve(cwd, explicit);
+  if (env) return path.resolve(cwd, env);
+  let cur = path.resolve(cwd);
+  for (;;) {
+    const cfgPath = path.join(cur, 'evidence-pin.json');
+    if (existsSync(cfgPath)) {
+      try {
+        const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+        if (typeof cfg?.out === 'string' && cfg.out) return path.resolve(cur, cfg.out);
+      } catch { /* malformed config: treat as absent, keep walking */ }
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return path.resolve(cwd);
 }
 
 export async function findPins(dir, url) {
