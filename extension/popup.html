@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font-family: system-ui, sans-serif; width: 320px; margin: 12px; }
+  h1 { font-size: 14px; margin: 0 0 8px; }
+  #title { font-weight: 600; word-break: break-word; }
+  #url { color: #555; font-size: 12px; word-break: break-all; margin-bottom: 8px; }
+  input[type="text"] { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+  button { width: 100%; padding: 6px; }
+  #status { font-size: 12px; margin-top: 8px; color: #555; }
+  #status.error { color: #b00020; }
+</style>
+</head>
+<body>
+  <h1>Evidence Pin</h1>
+  <div id="title">…</div>
+  <div id="url"></div>
+  <input id="claim" type="text" placeholder="Claim note (optional)">
+  <button id="pin" disabled>Pin this page</button>
+  <div id="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

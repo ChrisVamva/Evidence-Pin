@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Evidence Pin",
+  "description": "Pin this page as evidence: content + URL/title/timestamp/hash sidecar.",
+  "version": "1.0.0",
+  "permissions": ["activeTab", "scripting", "downloads"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Evidence Pin"
+  }
+}
