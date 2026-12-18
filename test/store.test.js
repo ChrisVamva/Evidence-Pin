@@ -108,6 +108,51 @@ test('resolveOutDir: malformed config skipped; no config -> cwd', async () => {
   assert.equal(resolveOutDir({ cwd: root }), root);
 });
 
+test('concurrent writePins never overwrite: 8 parallel same-slug captures all survive', async () => {
+  const results = await Promise.all(
+    Array.from({ length: 8 }, (_, i) => writePin(base({ content: Buffer.from(`content-${i}`) }))),
+  );
+  const pinPaths = new Set(results.map((r) => r.pin));
+  assert.equal(pinPaths.size, 8);
+  for (let i = 0; i < 8; i++) {
+    const content = await readFile(results[i].pin, 'utf8');
+    assert.equal(content, `content-${i}`);
+  }
+});
+
+test('listPins warns+skips valid-JSON wrong-shape sidecars (null, 42)', async () => {
+  await writePin(base({ content: Buffer.from('ok') }));
+  const { writeFile: wf } = await import('node:fs/promises');
+  await wf(path.join(dir, '_pin_null.pin.json'), 'null');
+  await writeFile(path.join(dir, '_pin_num.pin.json'), '42');
+  const { pins, warnings } = await listPins(dir);
+  assert.equal(pins.length, 1);
+  assert.equal(warnings.length, 2);
+});
+
+test('dedupe requires the content file: orphan sidecar alone does not dedupe', async () => {
+  const { unlink } = await import('node:fs/promises');
+  const a = await writePin(base({ content: Buffer.from('here') }));
+  await unlink(a.pin);
+  const b = await writePin(base({ content: Buffer.from('here'), now: T2 }));
+  assert.equal(b.deduped, false);
+  assert.notEqual(b.pin, a.pin);
+  assert.equal(await readFile(b.pin, 'utf8'), 'here');
+});
+
+test('dedupe across formats returns the existing pin path; no duplicate after collision', async () => {
+  const md = await writePin(base({ content: Buffer.from('body'), format: 'md', url: 'https://example.com/x' }));
+  const htmlAgain = await writePin(base({ content: Buffer.from('body'), format: 'html', url: 'https://example.com/x', now: T2 }));
+  assert.equal(htmlAgain.deduped, true);
+  assert.equal(htmlAgain.pin, md.pin);
+  // collision then re-pin of the collided content dedupes onto the sibling
+  await writePin(base({ content: Buffer.from('other'), url: 'https://example.com/y' }));
+  const y1 = await writePin(base({ content: Buffer.from('why'), url: 'https://example.com/y' }));
+  const y2 = await writePin(base({ content: Buffer.from('why'), url: 'https://example.com/y', now: T2 }));
+  assert.equal(y2.deduped, true);
+  assert.equal(y2.pin, y1.pin);
+});
+
 test('listPins on missing dir returns empty, no throw', async () => {
   const { pins, warnings } = await listPins(path.join(dir, 'does-not-exist'));
   assert.deepEqual(pins, []);
