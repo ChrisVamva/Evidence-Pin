@@ -77,9 +77,13 @@ Known v1 limits (accepted in the design, see `docs/superpowers/specs/`):
 - Restricted pages (`chrome://`, the Web Store) cannot be captured; the popup
   shows an error instead.
 
-**Manual QA status:** syntax and manifest validated in CI-style checks; the
-in-Chrome load-unpacked QA (normal page, restricted page, repeat pin) is pending
-first use in a real Chrome profile.
+**Manual QA status:** completed 2026-12-18 in a real Chrome profile — normal-page
+pin (pair downloads, sidecar verifies), restricted `chrome://version` page (clean
+error, no crash), and repeat pin of the same page (Chrome uniquified both files
+with a `(1)` suffix so the pair stayed matched this time; counter alignment is
+browser behaviour, not a guarantee — hence the v1 warning above). First real
+captures: Mistral 5 launch page and OpenRouter 2026 universe page, copied into
+the vault and read back via `evidence-pin find`.
 
 ## Development
 
