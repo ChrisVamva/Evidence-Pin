@@ -17,7 +17,8 @@ making-of is publishable with receipts (costs, failures, session logs).
 
 ## Goals
 
-1. One pin = content file + sidecar metadata, written identically by CLI and extension.
+1. One pin = content file + sidecar metadata under one naming/hash contract on both
+   surfaces (extension collision limits are documented, not hidden — see Resolutions).
 2. Agents can pin, find, and list captures from the terminal with no UI and no daemon.
 3. Human one-click pinning from Chrome with a claim note.
 4. Append-only history: a pin is never silently overwritten.
@@ -29,6 +30,9 @@ making-of is publishable with receipts (costs, failures, session logs).
 - No HTML→Markdown conversion, screenshots, or PDF capture.
 - No JS-rendered-page fetching in the CLI (see Constraints).
 - No sync, cloud, accounts, search UI, or index database. `list`/`find` read the pins dir.
+- No backfill of the 9 legacy `_pin_*` captures (`_pin_launch.html` etc.): they carry no
+  recorded URL/title/time, guessing would put wrong metadata into evidence. Legacy files
+  stay untouched and are invisible to `find`/`list` in v1. (Chris, 2026-12-18)
 
 ## Anti-goals (what failure looks like)
 
@@ -91,23 +95,31 @@ Rules:
   timestamped sibling `_pin_<slug>-<YYYYMMDD-HHmmss>.<ext>` (+ matching sidecar).
   Never overwrite.
 - The claim note lives only in the sidecar — content bytes are never modified.
+- Canonical URL identity (dedupe + `find` keys): lowercase scheme/host, strip trailing
+  slash and fragment, keep the query string, do **not** merge `http`→`https` or `www.`.
+  Stored `url` = final URL after redirects when fetching; = requested `--url` when a
+  snapshot is supplied. (Chris, 2026-12-18)
 
 ### CLI
 
 ```
 evidence-pin pin --url <url> [--title <t>] [--claim <note>] [--slug <s>]
                  [--file <snapshot.html|md>] [--format html|md] [--out <dir>]
-evidence-pin find --url <url> [--out <dir>]     # exit 0 + pin path if found, 1 if not
+evidence-pin find --url <url> [--out <dir>]     # JSON array of all matches, newest first; exit 0 if any, 1 if none
 evidence-pin list [--out <dir>] [--json]         # slug, url, captured_at, claim per pin
 ```
 
 - Input precedence: `--file` → stdin (when piped) → fetch `--url`.
 - Stdout: one JSON object for `pin`
   `{pin, sidecar, sha256, deduped}` — agents parse it; human logs go to stderr.
-- Output dir precedence: `--out` → `$EVIDENCE_PIN_OUT` → `./evidence-pin.json`
-  `{"out": …}` in cwd → current directory. *(My call: cwd default, since agents run
-  inside the vault; the vault-root convention is one config line, not a hardcoded path.)*
-- `find` matches on sidecar `url` (exact, then trailing-slash-normalized).
+- Output dir precedence: `--out` → `$EVIDENCE_PIN_OUT` → `evidence-pin.json`
+  `{"out": …}` found by **walking up from cwd** (a relative `out` resolves against the
+  config file's directory) → current directory. Walking up is required because agents
+  run in vault subfolders; cwd-only lookup would scatter pins and hide them from
+  `find`/`list`. (Chris, 2026-12-18)
+- `find` matches on canonicalized sidecar `url` and returns **all** matches as a JSON
+  array (`{pin, sidecar, sha256, captured_at}`), newest first — same-URL re-pins with
+  different content are all evidence and none is silently preferred. (Chris, 2026-12-18)
 
 ### Extension (MV3, vanilla)
 
@@ -117,7 +129,15 @@ core (small duplicated helper — the extension cannot import Node code; parity 
 covered by keeping the function trivial and identical), and downloads
 `_pin_<slug>.html` via `chrome.downloads`. The sidecar is downloaded alongside as
 `_pin_<slug>.pin.json`. *(My call: downloads-API save; friction vs. the vault path is
-accepted in v1 and measured before any bridge work.)*
+accepted in v1 and measured before any bridge work.)* Canonical-name only in v1: the
+extension does not dedupe or timestamp collisions, so a repeat pin can split the
+content/sidecar pair in Downloads (Chrome uniquifies one filename). That risk is
+documented in the README; full collision parity is a v2 candidate. The CLI/agent path
+carries the never-overwrite guarantee. (Chris, 2026-12-18)
+Extension acceptance (manual QA, since Node tests cannot cover it): load unpacked,
+pin a normal page → both files download with canonical names and a correct sidecar;
+pin a restricted page (`chrome://`) → popup shows an error, no crash; pinning twice
+documents the pair-split behaviour above.
 
 ### Tests (must pass before "done")
 
@@ -125,7 +145,9 @@ accepted in v1 and measured before any bridge work.)*
 - Sidecar shape + sha256 against a known vector.
 - Collision naming: same URL+sha → deduped, no rewrite; different sha → timestamped sibling.
 - CLI `pin --file <fixture>` in a tmp dir writes content+sidecar with expected JSON stdout.
-- CLI `find` hit/miss; `list` reads sidecars back.
+- CLI `find` hit (all matches, newest first) / miss; `list` reads sidecars back.
+- Output-dir precedence incl. ancestor walk-up; stdin input; fetch fallback against a
+  local/fixture server; same-second collision suffix loop (`-2`, `-3`).
 
 ## What's left to the builder
 
@@ -133,6 +155,33 @@ accepted in v1 and measured before any bridge work.)*
 - Extension ↔ core slugify duplication mechanics (single tiny function, copied verbatim).
 - README: install (clone + `npm link` or `node src/cli.js`), Chrome "load unpacked"
   steps, agent usage examples (`--file` from a browser-tool snapshot, JSON stdout contract).
+
+## Builder-check resolutions (2026-12-18)
+
+A fresh builder reviewed this spec before approval. Blocked-on-human items, all
+decided by Chris 2026-12-18 and folded in above: config walk-up (B1), `find` returns
+all matches as JSON newest-first (B2), legacy pins ignored in v1 (B3), extension
+canonical-name-only with documented pair-split risk + manual QA (B4), canonical URL
+normalization (lowercase scheme/host, strip trailing slash/fragment, keep query, no
+http→https/www merge, final-after-redirect URL stored on fetch) (B5).
+
+Minor defaults adopted without further asking (builder settles, Chris can object):
+
+- Title source: `--title`, else parsed `<title>` (html) / first `#` heading (md), else
+  null; slug falls back to URL segment.
+- Format inference: `--format` → `--file` extension → fetch Content-Type → `html`.
+- Fetch: follow redirects, non-2xx → exit 2, raw bytes saved, ~30 s timeout.
+- All timestamps UTC; sibling stamp derived from the same instant.
+- Slugify: NFKD-normalise, strip diacritics and non-`[a-z0-9-]`, truncate to 60 then
+  trim trailing dash; empty → `pin`. Identical function in the extension.
+- Sidecar: all six fields always present; absent `title`/`claim_note` → `null`.
+- `list` default output: `slug url captured_at claim` lines; `--json` = sidecar array
+  plus `slug`, sorted by `captured_at` then slug. Orphan/malformed sidecars: warn on
+  stderr, skip, continue.
+- Stdin: piped-but-empty falls through to fetch; no input and no `--url` → exit 1.
+  Stdin read as Buffer (byte-exact). JSON stdout paths are absolute.
+- Extension: permissions `activeTab`, `scripting`, `downloads`; capture via
+  `chrome.scripting.executeScript`; SHA-256 via `crypto.subtle` over UTF-8 bytes.
 
 ## Publication note (out of scope for this build)
 
