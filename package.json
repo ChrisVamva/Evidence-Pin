@@ -1,0 +1,15 @@
+{
+  "name": "evidence-pin",
+  "version": "1.0.0",
+  "description": "Pin web pages as evidence: content + URL/title/timestamp/hash sidecar. CLI for agents + Chrome extension.",
+  "type": "module",
+  "bin": {
+    "evidence-pin": "src/cli.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
